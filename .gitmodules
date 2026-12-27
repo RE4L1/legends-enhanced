@@ -1,0 +1,6 @@
+[submodule "lumline"]
+	path = lumline
+	url = https://github.com/RE4L1/lumline.git
+[submodule "legendary-upgrade"]
+	path = legendary-upgrade
+	url = https://github.com/RE4L1/legendary-upgrade.git

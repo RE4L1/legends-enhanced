@@ -1,0 +1,47 @@
+# LE-BOOT: Legends Enhanced one-line install  (https://github.com/RE4L1/legends-enhanced)
+# Steam > Rayman Legends > Properties > Launch options:
+#   powershell -c "irm https://re4l1.github.io/legends-enhanced|iex" #RLPACK %command%
+# On every launch: if the game folder has no Legends Enhanced version.dll, the pinned release is downloaded, checked by
+# its SHA-256 and put next to the game (a different version.dll already there is kept as version.dll.bak). A Legends
+# Enhanced version.dll that is already there is left alone (it updates itself, signed). Then the game starts; the DLL's
+# own first-start window offers the mod pack and Lumline. Nothing else on the PC is changed.
+# (The old mod-pack-only boot script is docs/boot.ps1, for cached copies of it.)
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+Add-Type -Name B -Namespace LEBoot -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);'
+[LEBoot.B]::ShowWindow([LEBoot.B]::GetConsoleWindow(), 0) | Out-Null   # hidden unless there is something to show
+$Ver = '1.0.0'
+$Sha = '3DE124E8B60254189CC5604EECBCF776F569B748CB338121F823E14F57C6A700'
+$Url = if ($env:LE_DLL_URL) { $env:LE_DLL_URL } else { "https://github.com/RE4L1/legends-enhanced/releases/download/dll-v$Ver/version.dll" }
+
+# the game Steam asked to start: everything after #RLPACK is "<exe>" <arguments>
+$cl = [Environment]::CommandLine; $i = $cl.IndexOf('#RLPACK')
+if ($i -lt 0 -or $cl.Substring($i + 7).Trim() -notmatch '^"([^"]+)"\s*(.*)$') {
+    [LEBoot.B]::ShowWindow([LEBoot.B]::GetConsoleWindow(), 5) | Out-Null
+    Write-Host 'Put this in the game''s Steam launch options, ending with  #RLPACK %command%' -ForegroundColor Yellow
+    Read-Host 'Press Enter to close' | Out-Null; exit 1
+}
+$Exe = $Matches[1]; $GameArgs = $Matches[2]; $Game = Split-Path $Exe
+$Dll = Join-Path $Game 'version.dll'
+
+function Test-Ours($p) { (Test-Path $p) -and ((Get-Item $p).VersionInfo.ProductName -eq 'Legends Enhanced') }
+if (-not (Test-Ours $Dll)) {
+    $tmp = "$Dll.download"
+    for ($try = 1; $try -le 3; $try++) {
+        try { Invoke-WebRequest -UseBasicParsing $Url -OutFile $tmp } catch {}
+        if ((Test-Path $tmp) -and (Get-FileHash $tmp).Hash -eq $Sha) { break }
+        if (Test-Path $tmp) { Remove-Item $tmp }
+    }
+    if ((Test-Path $tmp) -and (Get-FileHash $tmp).Hash -eq $Sha) {
+        if (Test-Path $Dll) { Move-Item -Force $Dll "$Dll.bak" }      # someone else's version.dll: kept
+        Move-Item -Force $tmp $Dll
+    } else {
+        [LEBoot.B]::ShowWindow([LEBoot.B]::GetConsoleWindow(), 5) | Out-Null
+        Write-Host 'Legends Enhanced could not be downloaded (offline, or the file did not match its pinned hash).' -ForegroundColor Red
+        Write-Host 'The game starts without it.' -ForegroundColor Yellow
+        Start-Sleep 4
+    }
+}
+
+$sp = @{ FilePath = $Exe; WorkingDirectory = $Game }
+if ($GameArgs) { $sp.ArgumentList = $GameArgs }
+Start-Process @sp
