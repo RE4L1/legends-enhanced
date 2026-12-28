@@ -1150,8 +1150,15 @@ static void draw_ui()
         const bool ask_terms = !online && terms_here && g_need_login;
         if (ask_terms) ImGui::SetNextItemOpen(true, ImGuiCond_Appearing);   /* shown open: this is why the overlay opened */
         if (ImGui::TreeNode("Terms")) { draw_doc(); ImGui::TreePop(); }
+        /* the first seconds: the automatic login has not answered yet, or it has and the name is still coming:
+           "Logging in..." rather than a red "Offline Mode" that turns into "Logged in" a moment later */
+        const bool logging_in = !online && terms_here && s.lum_error.empty() && !g_need_login && !g_no_account &&
+                                (!g_auto_login_done || s.busy || (!lum_token().empty() && !g_login_failed));
         if (online) ImGui::Text("Logged in as %s", s.user.c_str());
-        else {
+        else if (logging_in) {
+            static const char *const dots[] = { "Logging in", "Logging in.", "Logging in..", "Logging in..." };
+            ImGui::TextColored(ImVec4(1, 0.85f, 0.3f, 1), "%s", dots[(GetTickCount() / 400) % 4]);
+        } else {
             ImGui::TextColored(ImVec4(1, 0.35f, 0.3f, 1), "Offline Mode");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", why);
         }
