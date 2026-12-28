@@ -46,6 +46,7 @@ extern "C" const char *rl_build_name(void);              /* server_boot.c: steam
 extern "C" const char *rl_terms_version(void);           /* server_boot.c: the Terms version in this DLL */
 extern "C" int rl_online_wanted(void);                  /* server_boot.c: not turned down in the first-start window */
 extern "C" int rl_lumline_allowed(void);                /* server_boot.c: shipping build only on the legit Steam exe */
+extern "C" int rl_lumline_state(void);                  /* server_boot.c: 0 legit, 1 not the legit Steam game, 2 no Ubisoft Connect */
 #ifdef RL_PUBLISH
 extern "C" unsigned long long rl_licensed_steam_id(void);   /* below: the owning Steam account, or 0 */
 extern "C" void rl_steam_session_save(unsigned long long id);   /* playerkey.c: cache for the development build */
@@ -1118,15 +1119,22 @@ static void draw_ui()
         (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) && !g_pad_busy_last_frame)) keep = false;
     auto tab_flags = [&](int i, ImGuiTabItemFlags f) { return f | (want_tab == i ? ImGuiTabItemFlags_SetSelected : 0); };
 
+    /* shipping build, not the legit Steam game: the Online tab is there but disabled, and never the open one */
+    const bool online_off = rl_lumline_state() == 1;
+    if (online_off && (want_tab == TAB_ONLINE || (cur_tab == TAB_ONLINE && want_tab < 0))) want_tab = TAB_MODS;
     ImGui::BeginTabBar("##tabs");
-    if (ImGui::BeginTabItem("Online", NULL, tab_flags(TAB_ONLINE, 0))) {
+    if (online_off) ImGui::BeginDisabled();
+    const bool online_open = ImGui::BeginTabItem("Online", NULL, tab_flags(TAB_ONLINE, 0));
+    if (online_off) ImGui::EndDisabled();
+    if (online_open) {
         cur_tab = TAB_ONLINE; if (want_tab == TAB_ONLINE) want_tab = -1;
     /* Lumline (user, 2026-12-27): the Terms (always there to read), then "Logged in as <name>" or a red "Offline Mode"
        (the reason on hover). Signing in is automatic, with the game's Steam ticket and the Terms accepted in the
        first-start window; no Log in / Log out / Link buttons. */
     ImGui::SeparatorText("Lumline");
     if (!rl_lumline_allowed()) {                         /* shipping build on another exe: nothing online here */
-        ImGui::TextColored(ImVec4(1, 0.35f, 0.3f, 1), "Lumline requires a legit Steam copy of the game.");
+        ImGui::TextColored(ImVec4(1, 0.35f, 0.3f, 1), "%s", online_off ? "Lumline requires a legit Steam copy of the game."
+                                                                  : "Lumline requires a Ubisoft Connect.");
     } else {
     {
         const bool online = s.server && !s.user.empty() && s.lum_error.empty();
@@ -1857,6 +1865,14 @@ static void dll_server_start()
 #include "confighost.cpp"                   /* OnlineConfigHost.txt without a file in the game folder */
 #include "region.cpp"                       /* the game's own country: US when Windows' region has no flag */
 
+#ifdef RL_PUBLISH
+/* version_proxy.c online_install_late: legit Steam game and Ubisoft Connect, before the game's code runs */
+extern "C" void overlay_online_late(BYTE *base)
+{
+    confighost_install(base);
+    if (rl_online_wanted()) dll_server_start();
+}
+#endif
 extern "C" void overlay_install(BYTE *base, HMODULE self, const char *logpath, char *report, size_t reportsz)
 {
     wchar_t *slash;

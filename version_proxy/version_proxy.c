@@ -647,6 +647,47 @@ static void http_port_install(BYTE *base, FILE *f)
 
 static char g_login_url[128];
 
+static void apply_one_patch(BYTE *base, const Patch *p, FILE *f)
+{
+    char buf[256];
+    const char *repl = p->repl ? p->repl : g_login_url;
+    size_t olen = strlen(p->orig) + 1, rlen = strlen(repl) + 1;
+    BYTE *at = base + p->rva;
+    DWORD old;
+    const char *how = "at known address";
+    if (rlen > olen) { sprintf_s(buf, sizeof buf, "SKIP %s: replacement too long", p->name); log_line(f, buf); return; }
+    if (IsBadReadPtr(at, olen) || memcmp(at, p->orig, olen) != 0) {
+        at = find_in_image(base, p->orig, olen);
+        how = "found by search";
+        if (!at) { sprintf_s(buf, sizeof buf, "SKIP %s: original bytes not found in the exe", p->name); log_line(f, buf); return; }
+    }
+    if (!VirtualProtect(at, olen, PAGE_READWRITE, &old)) {
+        sprintf_s(buf, sizeof buf, "FAIL %s: VirtualProtect error %lu", p->name, GetLastError()); log_line(f, buf); return;
+    }
+    memset(at, 0, olen);
+    memcpy(at, repl, rlen);
+    VirtualProtect(at, olen, old, &old);
+    sprintf_s(buf, sizeof buf, "OK   %s (%s, rva %#lx)", p->name, how, (unsigned long)(at - base));
+    log_line(f, buf);
+}
+
+#ifdef RL_PUBLISH
+void overlay_online_late(BYTE *base);   /* overlay.cpp */
+/* Shipping build, legit Steam game and Ubisoft Connect (server_boot.c lumline_check): the online parts, before any game
+   code runs (the game is held at its entry point). Not in DllMain: the signature checks must not run under the loader lock. */
+void online_install_late(void)
+{
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    FILE *f = NULL; size_t i;
+    if (g_logpath[0]) fopen_s(&f, g_logpath, "a");
+    for (i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++) if (!g_patches[i].repl) apply_one_patch(base, &g_patches[i], f);
+    http_port_install(base, f);
+    hook_uplay(base, f);
+    if (f) fclose(f);
+    overlay_online_late(base);
+}
+#endif
+
 static void apply_patches(HMODULE self)
 {
     char logpath[MAX_PATH], buf[512];
@@ -692,39 +733,24 @@ static void apply_patches(HMODULE self)
     }
 
     for (i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++) {
-        const Patch *p = &g_patches[i];
-        const char *repl = p->repl ? p->repl : g_login_url;
-        if (!p->repl && !rl_lumline_allowed()) {             /* shipping build, not the legit Steam exe: no online redirect */
-            sprintf_s(buf, sizeof buf, "OFF  %s: Lumline needs the legit Steam exe", p->name); log_line(f, buf); continue;
+        if (!g_patches[i].repl) {                             /* the login URL: online */
+#ifdef RL_PUBLISH
+            sprintf_s(buf, sizeof buf, strcmp(g_build_name, "steam") ? "OFF  %s: Lumline needs the legit Steam game"
+                                                                     : "LATER %s: after the Steam / Ubisoft signature checks", g_patches[i].name);
+            log_line(f, buf); continue;
+#endif
         }
-        size_t olen = strlen(p->orig) + 1, rlen = strlen(repl) + 1;
-        BYTE *at = base + p->rva;
-        DWORD old;
-        const char *how = "at known address";
-        if (rlen > olen) { sprintf_s(buf, sizeof buf, "SKIP %s: replacement too long", p->name); log_line(f, buf); continue; }
-        if (IsBadReadPtr(at, olen) || memcmp(at, p->orig, olen) != 0) {
-            at = find_in_image(base, p->orig, olen);
-            how = "found by search";
-            if (!at) {
-                sprintf_s(buf, sizeof buf, "SKIP %s: original bytes not found in the exe", p->name);
-                log_line(f, buf); continue;
-            }
-        }
-        if (!VirtualProtect(at, olen, PAGE_READWRITE, &old)) {
-            sprintf_s(buf, sizeof buf, "FAIL %s: VirtualProtect error %lu", p->name, GetLastError()); log_line(f, buf); continue;
-        }
-        memset(at, 0, olen);
-        memcpy(at, repl, rlen);
-        VirtualProtect(at, olen, old, &old);
-        sprintf_s(buf, sizeof buf, "OK   %s (%s, rva %#lx)", p->name, how, (unsigned long)(at - base));
-        log_line(f, buf);
+        apply_one_patch(base, &g_patches[i], f);
     }
     apply_code_patches(base, f);
     profile_button_install(base, f);
-    if (rl_lumline_allowed()) {
-        http_port_install(base, f);
-        hook_uplay(base, f);
-    } else log_line(f, "OFF  online: not the legit Steam exe - the game's online requests and Uplay are left untouched, no Lumline");
+#ifdef RL_PUBLISH   /* online parts: only after the signature checks, just before the game's code starts (online_install_late) */
+    log_line(f, strcmp(g_build_name, "steam") ? "OFF  online: not the legit Steam game - the game's online requests and Uplay are left untouched, no Lumline"
+                                              : "LATER online: port 69, Uplay and Lumline after the Steam / Ubisoft signature checks");
+#else
+    http_port_install(base, f);
+    hook_uplay(base, f);
+#endif
 #ifdef RL_COOP   /* LAN / online co-op: shelved for now (see ../TODO.md); build with /DRL_COOP to bring it back */
     netpad_install(base, f);
 #else

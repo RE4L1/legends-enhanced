@@ -448,16 +448,43 @@ static void ask_mods(void)
 
 /* for the overlay */
 const char *rl_build_name(void) { return g_build_name; }   /* steam / aio / unknown */
-/* Lumline at all: the shipping build only on the legit Steam exe (SHA-256 known); elsewhere no online redirects, no
-   in-DLL server and no Lumline calls. The development build: everywhere. */
-int rl_lumline_allowed(void)
+/* Shipping build: what Lumline needs, checked once. 0 = all legit; 1 = not the legit Steam game (the exe's SHA-256 is
+   not the Steam one, or steam_api.dll next to it is not signed by Valve): the Online tab is disabled; 2 = Steam is
+   legit but uplay_r1_loader.dll is not Ubisoft's signed file: the Online tab says Lumline needs Ubisoft Connect.
+   Not 0: no online redirects, no in-DLL server, no Lumline calls. The development build: always 0. */
+#ifdef RL_PUBLISH
+static int g_lum_state = -1;                 /* -1: not checked yet (before the start-up) */
+void online_install_late(void);              /* version_proxy.c */
+static void lumline_check(void)              /* at the start-up, before the game's code runs */
+{
+    int st;
+    {
+        wchar_t dir[MAX_PATH], p[MAX_PATH], *sl;
+        DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);
+        if (!n || n >= MAX_PATH || !(sl = wcsrchr(dir, L'\\'))) st = 1;
+        else {
+            sl[1] = 0;
+            swprintf_s(p, MAX_PATH, L"%ssteam_api.dll", dir);
+            if (strcmp(g_build_name, "steam") != 0 || !rl_signed_by(p, "Valve")) st = 1;
+            else { swprintf_s(p, MAX_PATH, L"%suplay_r1_loader.dll", dir); st = rl_signed_by(p, "Ubisoft") ? 0 : 2; }
+        }
+        blog(st == 0 ? "lumline: Steam game and Ubisoft Connect are legit" : st == 1 ? "lumline: not the legit Steam game (exe or steam_api.dll): online off"
+                                                                       : "lumline: uplay_r1_loader.dll is not Ubisoft's: online off");
+    }
+    g_lum_state = st;
+    if (st == 0) online_install_late();
+}
+#endif
+int rl_lumline_state(void)
 {
 #ifdef RL_PUBLISH
-    return strcmp(g_build_name, "steam") == 0;
+    if (g_lum_state < 0) return strcmp(g_build_name, "steam") ? 1 : 3;   /* 3: not checked yet: nothing online */
+    return g_lum_state;
 #else
-    return 1;
+    return 0;
 #endif
 }
+int rl_lumline_allowed(void) { return rl_lumline_state() == 0; }
 const wchar_t *rl_server_dir(void) { return g_dir; }
 
 /* ---------- the whole start-up, on the game's main thread ---------- */
@@ -485,6 +512,9 @@ static void boot_run_all(void)
 {
     wchar_t folder[MAX_PATH] = L"";
     int c;
+#ifdef RL_PUBLISH
+    lumline_check();             /* the Steam / Ubisoft signature checks; then the online parts, if legit */
+#endif
     restart_waiter();
     MultiByteToWideChar(CP_ACP, 0, g_logpath, -1, g_ini, MAX_PATH);
     { wchar_t *sl = wcsrchr(g_ini, L'\\'); if (sl) wcscpy_s(sl + 1, MAX_PATH - (sl + 1 - g_ini), L"enhanced.ini"); }
