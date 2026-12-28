@@ -45,6 +45,7 @@ extern "C" int rl_player_key(char *out, size_t outsz);   /* playerkey.c */
 extern "C" const char *rl_build_name(void);              /* server_boot.c: steam / aio / unknown */
 extern "C" const char *rl_terms_version(void);           /* server_boot.c: the Terms version in this DLL */
 extern "C" int rl_online_wanted(void);                  /* server_boot.c: not turned down in the first-start window */
+extern "C" int rl_lumline_allowed(void);                /* server_boot.c: shipping build only on the legit Steam exe */
 #ifdef RL_PUBLISH
 extern "C" unsigned long long rl_licensed_steam_id(void);   /* below: the owning Steam account, or 0 */
 extern "C" void rl_steam_session_save(unsigned long long id);   /* playerkey.c: cache for the development build */
@@ -313,6 +314,7 @@ static size_t g_seen_incoming;
 
 static void refresh_now()
 {
+    if (!rl_lumline_allowed()) return;                   /* no Lumline calls at all */
     /* ask Lumline first, outside the lock: the overlay never shows a half-updated state (it flickered) */
     int ms = -1;
     std::string me = lum_token().empty() ? std::string() : lum_call(L"GET", "/v1/me", "", &ms);
@@ -391,6 +393,7 @@ static void refresh_room()
 
 static void refresh_friends()
 {
+    if (!rl_lumline_allowed()) return;
     {
         std::lock_guard<std::mutex> lk(g_mx);
         if (!g_st.server || g_st.user.empty()) return;
@@ -1122,6 +1125,9 @@ static void draw_ui()
        (the reason on hover). Signing in is automatic, with the game's Steam ticket and the Terms accepted in the
        first-start window; no Log in / Log out / Link buttons. */
     ImGui::SeparatorText("Lumline");
+    if (!rl_lumline_allowed()) {                         /* shipping build on another exe: nothing online here */
+        ImGui::TextColored(ImVec4(1, 0.35f, 0.3f, 1), "Lumline requires a legit Steam copy of the game.");
+    } else {
     {
         const bool online = s.server && !s.user.empty() && s.lum_error.empty();
         const bool steam = strcmp(rl_build_name(), "steam") == 0;
@@ -1214,6 +1220,7 @@ static void draw_ui()
         g_friend[0] = 0;
     }
     ImGui::EndDisabled();
+    }   /* rl_lumline_allowed */
 
     ImGui::EndTabItem();
     }
@@ -1869,7 +1876,7 @@ extern "C" void overlay_install(BYTE *base, HMODULE self, const char *logpath, c
     settings_install(base, g_ini);
     { wchar_t me[MAX_PATH]; GetModuleFileNameW(self, me, MAX_PATH); update_start(g_ini, me, olog); }
     devinput_install(base);                    /* development build + RLONLINE_TEST_BACKGROUND=1 only */
-    confighost_install(base);
+    if (rl_lumline_allowed()) confighost_install(base);   /* online config host: only with Lumline */
     region_install(base);
     int xin = hook_xinput(base);
     if (ok) {

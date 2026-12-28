@@ -694,6 +694,9 @@ static void apply_patches(HMODULE self)
     for (i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++) {
         const Patch *p = &g_patches[i];
         const char *repl = p->repl ? p->repl : g_login_url;
+        if (!p->repl && !rl_lumline_allowed()) {             /* shipping build, not the legit Steam exe: no online redirect */
+            sprintf_s(buf, sizeof buf, "OFF  %s: Lumline needs the legit Steam exe", p->name); log_line(f, buf); continue;
+        }
         size_t olen = strlen(p->orig) + 1, rlen = strlen(repl) + 1;
         BYTE *at = base + p->rva;
         DWORD old;
@@ -718,8 +721,10 @@ static void apply_patches(HMODULE self)
     }
     apply_code_patches(base, f);
     profile_button_install(base, f);
-    http_port_install(base, f);
-    hook_uplay(base, f);
+    if (rl_lumline_allowed()) {
+        http_port_install(base, f);
+        hook_uplay(base, f);
+    } else log_line(f, "OFF  online: not the legit Steam exe - the game's online requests and Uplay are left untouched, no Lumline");
 #ifdef RL_COOP   /* LAN / online co-op: shelved for now (see ../TODO.md); build with /DRL_COOP to bring it back */
     netpad_install(base, f);
 #else

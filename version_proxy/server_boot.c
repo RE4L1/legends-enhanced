@@ -257,9 +257,11 @@ const char *rl_terms_version(void)
 }
 
 /* online not turned down in the first-start window (boot.ini [boot] server=no): the overlay starts the in-DLL relay */
+int rl_lumline_allowed(void);   /* below */
 int rl_online_wanted(void)
 {
     wchar_t a[16], st[MAX_PATH];
+    if (!rl_lumline_allowed()) return 0;
     if (g_state[0]) wcscpy_s(st, MAX_PATH, g_state);
     else if (rl_home_dir()) wpath(st, rl_home_dir(), L"boot.ini");   /* the overlay asks before the start-up has run */
     else return 1;
@@ -446,6 +448,16 @@ static void ask_mods(void)
 
 /* for the overlay */
 const char *rl_build_name(void) { return g_build_name; }   /* steam / aio / unknown */
+/* Lumline at all: the shipping build only on the legit Steam exe (SHA-256 known); elsewhere no online redirects, no
+   in-DLL server and no Lumline calls. The development build: everywhere. */
+int rl_lumline_allowed(void)
+{
+#ifdef RL_PUBLISH
+    return strcmp(g_build_name, "steam") == 0;
+#else
+    return 1;
+#endif
+}
 const wchar_t *rl_server_dir(void) { return g_dir; }
 
 /* ---------- the whole start-up, on the game's main thread ---------- */
