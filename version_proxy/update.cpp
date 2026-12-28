@@ -112,7 +112,7 @@ static std::string upd_asset(const std::string &rel, const char *name)   /* brow
     return "";
 }
 
-/* In a release list (newest first): the newest non-pre-release with rlonline-update.json, .sig and version.dll, all three
+/* In a release list (newest first): the newest non-pre-release (a beta DLL: or pre-release) with rlonline-update.json, .sig and version.dll, all three
    from that same release (same download folder). Fills the three URLs; false if there is none. */
 static bool upd_pick(const std::string &list, std::string *um, std::string *us, std::string *ud)
 {
@@ -123,7 +123,7 @@ static bool upd_pick(const std::string &list, std::string *um, std::string *us, 
         std::string u = list.substr(q + 1, e - q - 1);
         if (u.size() <= tail.size() || u.compare(u.size() - tail.size(), tail.size(), tail) != 0) continue;
         size_t f = list.rfind(pre, p);                                   /* this release's own flag comes before its assets */
-        if (f != std::string::npos) {
+        if (f != std::string::npos && RL_VERSION_LABEL[0] != 'b') {     /* a beta DLL (b...) takes pre-releases too */
             size_t v = list.find_first_not_of(" \t\r\n", f + pre.size() + 1);   /* skip ':' and spaces */
             if (v != std::string::npos && list.compare(v, 4, "true") == 0) continue;
         }
