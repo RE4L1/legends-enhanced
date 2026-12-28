@@ -49,21 +49,19 @@ static void mkdirs(const wchar_t *dir)
 #define WM_UI_DONE (WM_APP + 2)
 static struct { HWND wnd, text, b1, b2; HFONT font; HICON big_icon, small_icon; int result, done; wchar_t msg[512]; CRITICAL_SECTION cs; } g_ui;
 #define BOOT_TITLE L"Legends Enhanced"
-/* the dark installer colours (all the start windows) */
-#define C_BG RGB(43, 33, 24)
-#define C_HEAD RGB(30, 23, 16)
-#define C_GOLD RGB(246, 196, 48)
-#define C_RED RGB(192, 57, 43)
-#define C_TEXT RGB(235, 225, 208)
-#define C_DIM RGB(160, 146, 126)
-#define C_OK RGB(110, 190, 90)
-#define C_LOGBG RGB(26, 20, 13)
+/* plain Windows colours (user, 2026-12-28: bare-bones, as before) */
+#define C_BG GetSysColor(COLOR_BTNFACE)
+#define C_GOLD GetSysColor(COLOR_HIGHLIGHT)
+#define C_TEXT GetSysColor(COLOR_BTNTEXT)
+#define C_DIM GetSysColor(COLOR_GRAYTEXT)
+#define C_OK RGB(16, 124, 16)
+#define C_LOGBG GetSysColor(COLOR_WINDOW)
 static HBRUSH g_bg_brush;
 static void dark_titlebar(HWND w)   /* Windows 10 1809+ / 11; ignored elsewhere */
 {
     typedef HRESULT (WINAPI *DwmSet)(HWND, DWORD, LPCVOID, DWORD);
     HMODULE dwm = LoadLibraryW(L"dwmapi.dll"); DwmSet set = dwm ? (DwmSet)GetProcAddress(dwm, "DwmSetWindowAttribute") : NULL; BOOL on = TRUE;
-    if (set && FAILED(set(w, 20, &on, sizeof on))) set(w, 19, &on, sizeof on);
+    (void)set; (void)on; (void)w;      /* the plain look keeps the normal title bar */
 }
 /* text on the dark background, and owner-drawn buttons (gold_id: the gold one); 1 if handled */
 static int dark_msg(UINT m, WPARAM w, LPARAM l, int gold_id, HFONT font, LRESULT *out)
@@ -77,7 +75,7 @@ static int dark_msg(UINT m, WPARAM w, LPARAM l, int gold_id, HFONT font, LRESULT
         op = SelectObject(d->hDC, pen); ob = SelectObject(d->hDC, b);
         RoundRect(d->hDC, d->rcItem.left, d->rcItem.top, d->rcItem.right, d->rcItem.bottom, 6, 6);
         SelectObject(d->hDC, op); SelectObject(d->hDC, ob); DeleteObject(pen); DeleteObject(b);
-        GetWindowTextW(d->hwndItem, t, 80); SetBkMode(d->hDC, TRANSPARENT); SetTextColor(d->hDC, gold ? C_HEAD : C_TEXT);
+        GetWindowTextW(d->hwndItem, t, 80); SetBkMode(d->hDC, TRANSPARENT); SetTextColor(d->hDC, C_TEXT);
         SelectObject(d->hDC, font); DrawTextW(d->hDC, t, -1, &d->rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         *out = TRUE; return 1;
     }
@@ -135,8 +133,8 @@ static void ui_open(const wchar_t *text, const wchar_t *b1, const wchar_t *b2)
     g_ui.text = CreateWindowW(L"STATIC", text, WS_CHILD | WS_VISIBLE, 20, 16, 440, b1 ? 160 : 200, g_ui.wnd, (HMENU)UI_TEXT, g_boot_self, NULL);
     SendMessageW(g_ui.text, WM_SETFONT, (WPARAM)g_ui.font, TRUE);
     if (b1) {
-        g_ui.b1 = CreateWindowW(L"BUTTON", b1, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 480 - 2 * bw - 30, 186, bw, 30, g_ui.wnd, (HMENU)UI_B1, g_boot_self, NULL);
-        g_ui.b2 = CreateWindowW(L"BUTTON", b2, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 480 - bw - 20, 186, bw, 30, g_ui.wnd, (HMENU)UI_B2, g_boot_self, NULL);
+        g_ui.b1 = CreateWindowW(L"BUTTON", b1, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 480 - 2 * bw - 30, 186, bw, 30, g_ui.wnd, (HMENU)UI_B1, g_boot_self, NULL);
+        g_ui.b2 = CreateWindowW(L"BUTTON", b2, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 480 - bw - 20, 186, bw, 30, g_ui.wnd, (HMENU)UI_B2, g_boot_self, NULL);
         SendMessageW(g_ui.b1, WM_SETFONT, (WPARAM)g_ui.font, TRUE); SendMessageW(g_ui.b2, WM_SETFONT, (WPARAM)g_ui.font, TRUE);
     }
     /* the first ShowWindow of a process follows how it was started (hidden by some launchers): call it twice */
@@ -193,11 +191,10 @@ static void pw_paint(HDC dc, int W, int H)
 {
     int y, i; wchar_t ver[64];
     pw_fill(dc, 0, 0, W, H, C_BG);
-    pw_fill(dc, 0, 0, W, 84, C_HEAD);
-    pw_fill(dc, 0, 84, W, 3, C_RED);
+    pw_fill(dc, 20, 84, W - 40, 1, GetSysColor(COLOR_BTNSHADOW));
     SetBkMode(dc, TRANSPARENT);
     if (g_ui.big_icon) DrawIconEx(dc, 20, 22, g_ui.big_icon, 40, 40, 0, NULL, DI_NORMAL);
-    pw_text(dc, g_pw.f_title, C_GOLD, 74, 14, W - 260, 34, L"LEGENDARY UPGRADE", DT_LEFT);
+    pw_text(dc, g_pw.f_title, C_TEXT, 74, 14, W - 260, 34, L"Legendary Upgrade", DT_LEFT);
     pw_text(dc, g_pw.f_sub, C_TEXT, 74, 48, W - 260, 22, L"Legends Enhanced  \x00B7  Modpack setup", DT_LEFT);
     swprintf_s(ver, 64, L"version %hs", RL_VERSION_LABEL);
     pw_text(dc, g_pw.f_sub, C_DIM, W - 220, 30, 200, 24, ver, DT_RIGHT);
@@ -209,12 +206,12 @@ static void pw_paint(HDC dc, int W, int H)
         pw_text(dc, g_pw.f_sym, st == 2 ? C_OK : st == 1 ? C_GOLD : C_DIM, 22, y, 24, 26, st == 2 ? L"\x2714" : st == 1 ? L"\x25B6" : L"\x25CB", DT_CENTER);
         wchar_t lab[120]; wcscpy_s(lab, 120, PW_PHASES[i]);
         if (i == 2 && g_pw.mod_n) swprintf_s(lab, 120, L"%s (%d/%d)", PW_PHASES[i], st == 2 ? g_pw.mod_n : g_pw.mod_i, g_pw.mod_n);
-        pw_text(dc, st == 1 ? g_pw.f_bold : g_pw.f_text, st == 1 ? RGB(255, 255, 255) : C_TEXT, 54, y, W - 80, 26, lab, DT_LEFT);
+        pw_text(dc, st == 1 ? g_pw.f_bold : g_pw.f_text, C_TEXT, 54, y, W - 80, 26, lab, DT_LEFT);
     }
     y += 12;
     pw_text(dc, g_pw.f_text, C_TEXT, 20, y, W - 40, 24, g_pw.status, DT_LEFT | DT_END_ELLIPSIS); y += 30;
     {   /* the bar: gold fill, or a moving block while the size of the step is not known */
-        HPEN pen = CreatePen(PS_SOLID, 1, RGB(120, 96, 56)); HGDIOBJ op = SelectObject(dc, pen), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        HPEN pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNSHADOW)); HGDIOBJ op = SelectObject(dc, pen), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
         int bw = W - 40, fx;
         Rectangle(dc, 20, y, 20 + bw, y + 18); SelectObject(dc, op); SelectObject(dc, ob); DeleteObject(pen);
         if (g_pw.frac >= 0) { fx = (int)((bw - 4) * (g_pw.frac > 1 ? 1 : g_pw.frac)); if (fx > 0) pw_fill(dc, 22, y + 2, fx, 14, C_GOLD); }
@@ -258,7 +255,7 @@ static LRESULT CALLBACK pw_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             SetWindowPos(h, NULL, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
             top = pw_height() - 58 - PW_LOGH - 12;
             MoveWindow(g_pw.log, 20, top, PW_W - 40, PW_LOGH, TRUE); ShowWindow(g_pw.log, g_pw.show_log ? SW_SHOW : SW_HIDE);
-            MoveWindow(g_pw.logbtn, 20, pw_height() - 46, 120, 34, TRUE);
+            MoveWindow(g_pw.logbtn, 20, pw_height() - 46, 120, 30, TRUE); SetWindowTextW(g_pw.logbtn, g_pw.show_log ? L"Hide log" : L"Show log");
             InvalidateRect(h, NULL, FALSE); InvalidateRect(g_pw.logbtn, NULL, FALSE);
         }
         return 0;
@@ -276,7 +273,7 @@ static void pw_open(const wchar_t *title, int pack)
         InitializeCriticalSection(&g_pw.cs);
         wc.lpfnWndProc = pw_proc; wc.hInstance = g_boot_self; wc.lpszClassName = L"RLOnlineProgress";
         wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW); wc.hIcon = g_ui.big_icon; RegisterClassW(&wc);
-        g_pw.f_title = pw_font(L"Segoe UI", 22, FW_BOLD); g_pw.f_sub = pw_font(L"Segoe UI", 15, FW_NORMAL);
+        g_pw.f_title = pw_font(L"Segoe UI", 20, FW_SEMIBOLD); g_pw.f_sub = pw_font(L"Segoe UI", 15, FW_NORMAL);
         g_pw.f_text = pw_font(L"Segoe UI", 16, FW_NORMAL); g_pw.f_bold = pw_font(L"Segoe UI", 16, FW_BOLD);
         g_pw.f_sym = pw_font(L"Segoe UI Symbol", 16, FW_NORMAL); g_pw.f_mono = pw_font(L"Consolas", 13, FW_NORMAL);
         g_pw.logbg = CreateSolidBrush(C_LOGBG); registered = 1;
@@ -301,7 +298,8 @@ static void pw_open(const wchar_t *title, int pack)
     g_pw.log = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                                20, 0, PW_W - 40, PW_LOGH, g_pw.wnd, NULL, g_boot_self, NULL);
     SendMessageW(g_pw.log, WM_SETFONT, (WPARAM)g_pw.f_mono, TRUE);
-    g_pw.logbtn = CreateWindowW(L"BUTTON", L"Show log", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 20, pw_height() - 46, 120, 34, g_pw.wnd, (HMENU)PW_LOGBTN, g_boot_self, NULL);
+    g_pw.logbtn = CreateWindowW(L"BUTTON", L"Show log", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 20, pw_height() - 46, 120, 30, g_pw.wnd, (HMENU)PW_LOGBTN, g_boot_self, NULL);
+    SendMessageW(g_pw.logbtn, WM_SETFONT, (WPARAM)g_ui.font, TRUE);
     SetTimer(g_pw.wnd, 1, 30, NULL);
     ShowWindow(g_pw.wnd, SW_SHOWNORMAL); ShowWindow(g_pw.wnd, SW_SHOWNORMAL); SetForegroundWindow(g_pw.wnd);
 }
@@ -447,9 +445,9 @@ static int setup_window(void)
     if (g_ui.big_icon) SendMessageW(g_su.wnd, WM_SETICON, ICON_BIG, (LPARAM)g_ui.big_icon);
     if (g_ui.small_icon) SendMessageW(g_su.wnd, WM_SETICON, ICON_SMALL, (LPARAM)g_ui.small_icon);
     ctl[nctl++] = CreateWindowW(L"STATIC", intro, WS_CHILD | WS_VISIBLE, 20, 16, 520, 160, g_su.wnd, NULL, g_boot_self, NULL);
-    def = ctl[nctl++] = CreateWindowW(L"BUTTON", L"Install Modpack", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+    def = ctl[nctl++] = CreateWindowW(L"BUTTON", L"Install Modpack", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
                                       232, 186, 150, 32, g_su.wnd, (HMENU)SU_MODS, g_boot_self, NULL);
-    ctl[nctl++] = CreateWindowW(L"BUTTON", L"Not now", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 392, 186, 148, 32, g_su.wnd, (HMENU)SU_NONE, g_boot_self, NULL);
+    ctl[nctl++] = CreateWindowW(L"BUTTON", L"Not now", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 392, 186, 148, 32, g_su.wnd, (HMENU)SU_NONE, g_boot_self, NULL);
     for (i = 0; i < nctl; i++) SendMessageW(ctl[i], WM_SETFONT, (WPARAM)g_ui.font, TRUE);
     ShowWindow(g_su.wnd, SW_SHOWNORMAL); ShowWindow(g_su.wnd, SW_SHOWNORMAL); SetForegroundWindow(g_su.wnd); SetFocus(def);
     while (!g_su.done && GetMessageW(&msg, NULL, 0, 0) > 0)
