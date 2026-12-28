@@ -11,8 +11,7 @@ Options tabs, offers the mod pack below at its startup prompt, and runs Lumline'
 | [**Lumline**](https://github.com/RE4L1/lumline) | The online service that brings the game's online features back (challenges, leaderboards, ghosts, friends). Its client is in this repository: [lumrelay.cpp](https://github.com/RE4L1/lumline/blob/main/lumrelay.cpp) in RE4L1/lumline (view-only licence). |
 
 Each project is its own repository; the folders `legendary-upgrade/` and `lumline/` here are links to them (Git
-submodules), so taking one down leaves the others. [`docs/`](docs) holds the Legendary Upgrade boot script, served by
-GitHub Pages.
+submodules), so taking one down leaves the others.
 
 ## Building version.dll
 
