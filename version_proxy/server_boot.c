@@ -174,9 +174,10 @@ static const wchar_t *const PW_PHASES[] = {
     L"Downloading GameBanana mods", L"Adding the mods to the mod library",
     L"Applying the mods to the game's archives", L"Saving the changes" };
 #define PW_NPH 6
+static void pw_luver(void);
 static struct {
     HWND wnd, log, logbtn; HFONT f_title, f_sub, f_text, f_bold, f_sym, f_mono; HBRUSH logbg;
-    int done, show_log, first_phase, phase, anim, pack, mod_i, mod_n; double frac; wchar_t mod_file[120];            /* frac < 0: not known yet (moving block) */
+    int done, show_log, first_phase, phase, anim, pack, mod_i, mod_n; double frac; wchar_t mod_file[120], luver[40];            /* frac < 0: not known yet (moving block) */
     wchar_t title[200], status[400], space[200], *logtext; size_t loglen; CRITICAL_SECTION cs;
 } g_pw;
 
@@ -196,8 +197,8 @@ static void pw_paint(HDC dc, int W, int H)
     if (g_ui.big_icon) DrawIconEx(dc, 20, 22, g_ui.big_icon, 40, 40, 0, NULL, DI_NORMAL);
     pw_text(dc, g_pw.f_title, C_TEXT, 74, 14, W - 260, 34, L"Legendary Upgrade", DT_LEFT);
     pw_text(dc, g_pw.f_sub, C_TEXT, 74, 48, W - 260, 22, L"Legends Enhanced  \x00B7  Modpack setup", DT_LEFT);
-    swprintf_s(ver, 64, L"version %hs", RL_VERSION_LABEL);
-    pw_text(dc, g_pw.f_sub, C_DIM, W - 220, 30, 200, 24, ver, DT_RIGHT);
+    swprintf_s(ver, 64, L"LE %hs | LU %s", RL_VERSION_LABEL, g_pw.luver[0] ? g_pw.luver : L"-");   /* Legends Enhanced | Legendary Upgrade */
+    pw_text(dc, g_pw.f_sub, C_DIM, W - 260, 30, 240, 24, ver, DT_RIGHT);
     EnterCriticalSection(&g_pw.cs);
     pw_text(dc, g_pw.f_bold, C_TEXT, 20, 100, W - 40, 26, g_pw.title, DT_LEFT);
     y = 134;
@@ -278,7 +279,7 @@ static void pw_open(const wchar_t *title, int pack)
         g_pw.f_sym = pw_font(L"Segoe UI Symbol", 16, FW_NORMAL); g_pw.f_mono = pw_font(L"Consolas", 13, FW_NORMAL);
         g_pw.logbg = CreateSolidBrush(C_LOGBG); registered = 1;
     }
-    g_pw.done = 0; g_pw.show_log = 0; g_pw.pack = pack; g_pw.first_phase = pack ? 0 : 4; g_pw.phase = g_pw.first_phase; g_pw.frac = -1; g_pw.anim = 0; g_pw.mod_i = g_pw.mod_n = 0; g_pw.mod_file[0] = 0;
+    g_pw.done = 0; g_pw.show_log = 0; g_pw.pack = pack; g_pw.first_phase = pack ? 0 : 4; g_pw.phase = g_pw.first_phase; g_pw.frac = -1; g_pw.anim = 0; g_pw.mod_i = g_pw.mod_n = 0; g_pw.mod_file[0] = 0; pw_luver();
     wcscpy_s(g_pw.title, 200, title); g_pw.status[0] = 0; g_pw.space[0] = 0;
     free(g_pw.logtext); g_pw.loglen = 0; g_pw.logtext = (wchar_t *)calloc(65536, sizeof(wchar_t));
     {   /* the free space on the game's drive (applying writes a new copy of Bundle_PC.ipk next to the old one) */
@@ -308,6 +309,7 @@ static void pw_message(const char *m)
 {
     wchar_t w[400]; const char *t = m; int x = 0, y = 0, n = 0, ph = -1; double sub = 0;
     char low[400]; size_t i;
+    pw_luver();                               /* the release check may just have fetched a newer one */
     if (sscanf_s(m, "%d/%d steps completed - %n", &x, &y, &n) == 2 && n > 0) t = m + n;
     for (i = 0; t[i] && i < sizeof low - 1; i++) low[i] = (char)tolower((unsigned char)t[i]); low[i] = 0;
     {   unsigned long long a, b; const char *of = strstr(low, ": ");          /* "downloading x: 12 of 520 MB" */
@@ -514,6 +516,16 @@ static int write_file(const wchar_t *path, const BYTE *data, DWORD size)
 }
 
 #include "components.c"   /* signed downloads: Lumline's server, Legendary Upgrade's patch set */
+/* the installed Legendary Upgrade version (components.ini; "pack-v1.0.0" -> "1.0.0"), for the header */
+static void pw_luver(void)
+{
+    char v[40]; const char *t; wchar_t w[40];
+    installed_version(&COMP_PACK, v, sizeof v); t = v;
+    if (!strncmp(t, "pack-", 5)) t += 5;
+    if (*t == 'v') t++;
+    MultiByteToWideChar(CP_UTF8, 0, t, -1, w, 40);
+    EnterCriticalSection(&g_pw.cs); wcscpy_s(g_pw.luver, 40, w); LeaveCriticalSection(&g_pw.cs);
+}
 
 /* native mod pack install / mod library (rcplib.cpp, in the overlay's C++ part) */
 int rl_pack_install(const wchar_t *game, const wchar_t *pack_dir, const wchar_t *cache_dir, void (*say)(const char *), char *err, int errn);
