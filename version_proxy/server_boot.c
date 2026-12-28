@@ -147,9 +147,8 @@ static DWORD ui_work(const wchar_t *first, LPTHREAD_START_ROUTINE fn, void *arg)
 }
 
 /* ---------- 0. first start: one window for everything ---------- */
-/* Shown once, when nothing was set up or answered yet: the mod pack, Lumline online or both, with the Terms (carried
-   in this DLL, resource TERMS) and their tick for online. Kept as boot.ini server=yes|no / mods= / terms=<version>;
-   the overlay signs in to Lumline with those Terms (Steam ticket). */
+/* Shown once, when nothing was set up or answered yet: install the mod pack or not. Kept as boot.ini mods= (and
+   server=yes: online needs nothing installed; the overlay asks for its Terms). */
 #define SETUP_ALL 3
 #define SETUP_MODS 1
 #define SETUP_SERVER 2
@@ -157,11 +156,8 @@ static DWORD ui_work(const wchar_t *first, LPTHREAD_START_ROUTINE fn, void *arg)
 #define SU_MODS 102
 #define SU_SERVER 103
 #define SU_NONE 104
-#define SU_TICK 105
-#define SU_TERMS 106
-static struct { HWND wnd, all, server, tick; int result, done; } g_su;
+static struct { HWND wnd; int result, done; } g_su;
 static int g_setup_mods, g_setup_later;   /* later: the window was closed */
-static wchar_t g_terms_ver[48];          /* "Version ..." line of the Terms in this DLL */
 
 static wchar_t *terms_text(void)         /* this DLL's Terms (UTF-8/ASCII, \n) as wide text with \r\n; free() it */
 {
@@ -191,13 +187,7 @@ static LRESULT CALLBACK setup_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     switch (m) {
     case WM_COMMAND:
         switch (LOWORD(w)) {
-        case SU_TICK: {
-            BOOL on = SendMessageW(g_su.tick, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            EnableWindow(g_su.all, on); EnableWindow(g_su.server, on);
-            return 0; }
-        case SU_ALL: g_su.result = SETUP_ALL; DestroyWindow(h); return 0;
         case SU_MODS: g_su.result = SETUP_MODS; DestroyWindow(h); return 0;
-        case SU_SERVER: g_su.result = SETUP_SERVER; DestroyWindow(h); return 0;
         case SU_NONE: g_su.result = 0; DestroyWindow(h); return 0;
         }
         break;
@@ -207,20 +197,21 @@ static LRESULT CALLBACK setup_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcW(h, m, w, l);
 }
 
-/* -1 = closed (ask again next start), else SETUP_* bits */
+/* -1 = closed (ask again next start), else SETUP_MODS or 0. Only the mod pack: online needs nothing installed, and its
+   Terms are accepted in the overlay (it opens by itself for a new player). */
 static int setup_window(void)
 {
     static const wchar_t *intro =
-        L"Welcome! Choose what to set up. You are asked this only once (closing this window asks again next time).\n\n"
-        L"Modpack - Legendary Upgrade: 8 Rayman Legends mods from GameBanana (about 640 MB, needs about 9 GB free), "
-        L"checked file by file and installed as Rayman Control Panel mods you can turn off again.\n\n"
-        L"Online - Lumline: daily and weekly challenges, leaderboards, ghosts and friends. Nothing to download: you are "
-        L"signed in with your Steam account by itself. Needs the Terms below.";
-    WNDCLASSW wc = {0}; RECT r = { 0, 0, 640, 520 }; int x, y, i; MSG msg; wchar_t *terms;
-    HWND ctl[8]; int nctl = 0;
+        L"Welcome to Legends Enhanced!\n\n"
+        L"Install the Legendary Upgrade modpack? 8 Rayman Legends mods from GameBanana (about 640 MB to download, "
+        L"needs about 9 GB free), checked file by file and installed as Rayman Control Panel mods. You can turn each one "
+        L"off again in the overlay (F1 > Mods). Your saves are never touched.\n\n"
+        L"You are asked this only once (closing this window asks again next time).";
+    WNDCLASSW wc = {0}; RECT r = { 0, 0, 560, 236 }; int x, y, i; MSG msg;
+    HWND ctl[4], def; int nctl = 0;
 #ifndef RL_PUBLISH
     char auto_ans[8];
-    if (GetEnvironmentVariableA("RLONLINE_BOOT_ANSWER", auto_ans, sizeof auto_ans)) { blog("setup answered by RLONLINE_BOOT_ANSWER=%s", auto_ans); return auto_ans[0] == '1' ? SETUP_ALL : 0; }
+    if (GetEnvironmentVariableA("RLONLINE_BOOT_ANSWER", auto_ans, sizeof auto_ans)) { blog("setup answered by RLONLINE_BOOT_ANSWER=%s", auto_ans); return auto_ans[0] == '1' ? SETUP_MODS : 0; }
 #endif
     ui_init();
     wc.lpfnWndProc = setup_proc; wc.hInstance = g_boot_self; wc.lpszClassName = L"RLOnlineSetup";
@@ -233,23 +224,12 @@ static int setup_window(void)
                                x, y, r.right - r.left, r.bottom - r.top, NULL, NULL, g_boot_self, NULL);
     if (g_ui.big_icon) SendMessageW(g_su.wnd, WM_SETICON, ICON_BIG, (LPARAM)g_ui.big_icon);
     if (g_ui.small_icon) SendMessageW(g_su.wnd, WM_SETICON, ICON_SMALL, (LPARAM)g_ui.small_icon);
-    ctl[nctl++] = CreateWindowW(L"STATIC", intro, WS_CHILD | WS_VISIBLE, 20, 14, 600, 150, g_su.wnd, NULL, g_boot_self, NULL);
-    terms = terms_text();
-    terms_version_of(terms, g_terms_ver, 48);
-    ctl[nctl++] = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", terms ? terms : L"(The Terms are missing from this version.dll.)",
-                                  WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-                                  20, 170, 600, 250, g_su.wnd, (HMENU)SU_TERMS, g_boot_self, NULL);
-    free(terms);
-    g_su.tick = ctl[nctl++] = CreateWindowW(L"BUTTON", L"I have read and accept the Terms of Service and Privacy Policy above (needed for online)",
-                                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 20, 428, 600, 24, g_su.wnd, (HMENU)SU_TICK, g_boot_self, NULL);
-    g_su.all = ctl[nctl++] = CreateWindowW(L"BUTTON", L"Install All", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_DISABLED | BS_DEFPUSHBUTTON,
-                                           20, 470, 140, 32, g_su.wnd, (HMENU)SU_ALL, g_boot_self, NULL);
-    ctl[nctl++] = CreateWindowW(L"BUTTON", L"Modpack only", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 172, 470, 140, 32, g_su.wnd, (HMENU)SU_MODS, g_boot_self, NULL);
-    g_su.server = ctl[nctl++] = CreateWindowW(L"BUTTON", L"Online only", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_DISABLED,
-                                              324, 470, 140, 32, g_su.wnd, (HMENU)SU_SERVER, g_boot_self, NULL);
-    ctl[nctl++] = CreateWindowW(L"BUTTON", L"Not now", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 480, 470, 140, 32, g_su.wnd, (HMENU)SU_NONE, g_boot_self, NULL);
+    ctl[nctl++] = CreateWindowW(L"STATIC", intro, WS_CHILD | WS_VISIBLE, 20, 16, 520, 160, g_su.wnd, NULL, g_boot_self, NULL);
+    def = ctl[nctl++] = CreateWindowW(L"BUTTON", L"Install Modpack", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                                      232, 186, 150, 32, g_su.wnd, (HMENU)SU_MODS, g_boot_self, NULL);
+    ctl[nctl++] = CreateWindowW(L"BUTTON", L"Not now", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 392, 186, 148, 32, g_su.wnd, (HMENU)SU_NONE, g_boot_self, NULL);
     for (i = 0; i < nctl; i++) SendMessageW(ctl[i], WM_SETFONT, (WPARAM)g_ui.font, TRUE);
-    ShowWindow(g_su.wnd, SW_SHOWNORMAL); ShowWindow(g_su.wnd, SW_SHOWNORMAL); SetForegroundWindow(g_su.wnd); SetFocus(g_su.tick);
+    ShowWindow(g_su.wnd, SW_SHOWNORMAL); ShowWindow(g_su.wnd, SW_SHOWNORMAL); SetForegroundWindow(g_su.wnd); SetFocus(def);
     while (!g_su.done && GetMessageW(&msg, NULL, 0, 0) > 0)
         if (!IsDialogMessageW(g_su.wnd, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     return g_su.result;
@@ -508,15 +488,13 @@ static void boot_run_all(void)
     wpath(g_state, g_dir, L"boot.ini");
     if (first_start()) {
         c = setup_window();
-        blog("setup window: %s", c < 0 ? "closed" : c == SETUP_ALL ? "all" : c == SETUP_MODS ? "modpack" : c == SETUP_SERVER ? "online" : "not now");
+        blog("setup window: %s", c < 0 ? "closed" : c == SETUP_MODS ? "install the modpack" : "not now");
         g_setup_later = c < 0;                               /* closed: no other first-time prompt this start */
         if (c >= 0) {
             mkdirs(g_dir);                                   /* boot.ini lives there */
             g_setup_mods = !!(c & SETUP_MODS);
-            WritePrivateProfileStringW(L"boot", L"server", (c & SETUP_SERVER) ? L"yes" : L"no", g_state);
+            WritePrivateProfileStringW(L"boot", L"server", L"yes", g_state);   /* online is on; its Terms: in the overlay */
             if (!g_setup_mods) WritePrivateProfileStringW(L"boot", L"mods", L"no", g_state);
-            if ((c & SETUP_SERVER) && g_terms_ver[0])        /* online needs the Terms: ticked in the window */
-                WritePrivateProfileStringW(L"boot", L"terms", g_terms_ver, g_state);
         }
     }
     apply_pending_mods();        /* before ask_mods: its check then sees the files as the Mods tab left them */
