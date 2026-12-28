@@ -75,7 +75,10 @@ static void ui_init(void)     /* once: the window class, the message font, the g
         wc.lpfnWndProc = ui_proc; wc.hInstance = g_boot_self; wc.lpszClassName = L"RLOnlineBoot";
         wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW); wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
         { wchar_t exe[MAX_PATH]; GetModuleFileNameW(NULL, exe, MAX_PATH);      /* the game's own icon */
-          ExtractIconExW(exe, 0, &g_ui.big_icon, &g_ui.small_icon, 1); }
+          if (!ExtractIconExW(exe, 0, &g_ui.big_icon, &g_ui.small_icon, 1) && GetModuleFileNameW(g_boot_self, exe, MAX_PATH)) {
+              wchar_t *sl = wcsrchr(exe, L'\\');                              /* or Rayman Legends.exe next to this DLL */
+              if (sl) { wcscpy_s(sl + 1, MAX_PATH - (sl + 1 - exe), L"Rayman Legends.exe"); ExtractIconExW(exe, 0, &g_ui.big_icon, &g_ui.small_icon, 1); }
+          } }
         wc.hIcon = g_ui.big_icon;
         RegisterClassW(&wc); registered = 1;
         if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof nm, &nm, 0)) g_ui.font = CreateFontIndirectW(&nm.lfMessageFont);
